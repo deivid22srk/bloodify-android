@@ -1,0 +1,92 @@
+/// Bloodify Android host: minimal BloodView bridge used to validate the CI build.
+namespace bloodify_android
+
+@derive(Copy, Eq)
+enum Msg { Tap }
+
+@derive(Copy)
+struct Model { count: u64 = 0u64 }
+
+struct Probe {
+    surface: ui.android.Surface<Msg>
+    model: Model
+}
+
+fn draw_probe(m: Model, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(ui.Color.srgb(10u8, 7u8, 8u8, 1.0)) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        let title = v.style(ui.Style {
+            color: .Some(ui.Color.srgb(246u8, 240u8, 240u8, 1.0))
+            font: ui.Font.aligned(42.0, 20u8, .Center)
+        })
+        v.text("title", "Bloodify", title)
+        let sub = v.style(ui.Style {
+            color: .Some(ui.Color.srgb(190u8, 60u8, 70u8, 1.0))
+            font: ui.Font.aligned(16.0, 17u8, .Center)
+        })
+        v.text("sub", "Android", sub)
+        let tap = v.style(ui.Style { radius: 14.0, bg: .Some(ui.Color.srgb(60u8, 40u8, 46u8, 1.0)) })
+        v.button_box("tap", "Tap", .Fixed { pt: 180.0 }, .Fixed { pt: 48.0 }, tap, .Tap)
+    }
+}
+
+fn on_probe(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let _ = msg
+    m.count = m.count + 1u64
+    cmds
+}
+
+extern service Bridge {
+    fn register(vm: u64) -> i32 = "blood_android_register_view"
+}
+
+@export("JNI_OnLoad")
+pub fn load(vm: u64, reserved: u64) -> i32 needs { Bridge } {
+    let _ = reserved
+    Bridge.register(vm)
+}
+
+@export("blood_android_open")
+pub fn android_open(snapshot: [u8]) -> u64 {
+    let _ = snapshot
+    let app = Probe {
+        surface: ui.android.Surface.new<Msg>(256u64, ui.tokens.Theme.Dark)
+        model: Model {}
+    }
+    match std.hot.try_box_new<Probe>(move app) {
+        .Ok(h) => h,
+        .Err(_) => 0u64,
+    }
+}
+
+@export("blood_android_close")
+pub fn android_close(handle: u64) -> bool {
+    std.hot.try_box_drop<Probe>(handle)
+}
+
+@export("blood_android_event")
+pub fn android_event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32 needs { ui.WindowHost } {
+    let _ = text
+    let _ = reduce_motion
+    match std.hot.try_with_box_mut<Probe, u32>(handle, |mut app| {
+        let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+        ui.android.route_with(mut app.surface.inner.window, mut app.model, ev, draw_probe, on_probe)
+        if kind == ui.engine.EV_TICK || kind == ui.engine.EV_RESIZE {
+            ui.android.Surface.frame_with(mut app.surface, app.model, handle, draw_probe)
+        }
+        let clean = if kind == ui.engine.EV_RESIZE { a > 0 && b > 0 } else { false }
+        ui.android.Surface.requests(app.surface, 0u64, clean)
+    }) {
+        .Some(flags) => flags,
+        .None => 0u32,
+    }
+}
+
+@export("blood_android_snapshot")
+pub fn android_snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let _ = handle
+    let _ = out
+    0u64
+}
+
+pub fn main() -> u8 { 0u8 }
