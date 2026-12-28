@@ -59,7 +59,7 @@ jobs:
           "$BT/aapt2" link -o "$OUT/base.apk" \
             -I "$PLATFORM" \
             --manifest AndroidManifest.xml \
-            -R "$OUT/res.zip" \
+            "$OUT/res.zip" \
             --java "$OUT/gen" \
             --min-sdk-version 28 --target-sdk-version 34 \
             --version-code 1 --version-name 0.1
