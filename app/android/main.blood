@@ -65,7 +65,7 @@ pub fn android_open(snapshot: [u8]) -> u64 {
     }
     match std.hot.try_box_new<Probe>(move app) {
         .Ok(h) => h,
-        .Err(mut back) => {
+        .Err(back) => {
             if std.hot.try_box_take<bloodify.Look>(look_handle) is .Some(back_look) {
                 bloodify.Look.close(move back_look)
             }
