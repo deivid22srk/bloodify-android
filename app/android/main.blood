@@ -45,7 +45,7 @@ pub fn android_open(snapshot: [u8]) -> u64 needs { std.sys.Fs, std.sys.Clock } {
     let _ = snapshot
     let dir = "/data/user/0/com.bloodify.android/files"
     let _ = std.sys.Fs.make_dir_all(dir) ?? {}
-    let mut state = bloodify.State.started(dir)
+    let state = bloodify.State.started(dir)
     state.w = 360.0
     state.h = 780.0
     state.scale = 2.0
