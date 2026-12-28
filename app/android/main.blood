@@ -75,7 +75,7 @@ pub fn android_event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: 
             ui.android.Surface.frame_with(mut app.surface, app.model, handle, draw_probe)
         }
         let clean = if kind == ui.engine.EV_RESIZE { a > 0 && b > 0 } else { false }
-        ui.android.Surface.requests(app.surface, 0u64, clean)
+        ui.android.Surface.requests(app.surface, 0u32, clean)
     }) {
         .Some(flags) => flags,
         .None => 0u32,
