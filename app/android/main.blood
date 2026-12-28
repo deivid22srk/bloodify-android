@@ -1,39 +1,33 @@
-/// Bloodify Android host: minimal BloodView bridge used to validate the CI build.
+/// Bloodify on Android: the Mac app's own state, drawing and message handling over BloodView.
 namespace bloodify_android
 
-@derive(Copy, Eq)
-enum Msg { Tap }
-
-@derive(Copy)
-struct Model { count: u64 = 0u64 }
+struct UiModel {
+    state: bloodify.State
+    look: bloodify.Look
+}
 
 struct Probe {
-    surface: ui.android.Surface<Msg>
-    model: Model
+    surface: ui.android.Surface<bloodify.Msg>
+    ui: UiModel
+    fonts: bool = false
 }
 
-fn draw_probe(m: Model, mut v: ui.View<Msg>) {
-    let root = v.style(ui.Style { bg: .Some(ui.Color.srgb(10u8, 7u8, 8u8, 1.0)) })
-    v.col("root", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
-        let title = v.style(ui.Style {
-            color: .Some(ui.Color.srgb(246u8, 240u8, 240u8, 1.0))
-            font: ui.Font.aligned(42.0, 20u8, .Center)
-        })
-        v.text("title", "Bloodify", title)
-        let sub = v.style(ui.Style {
-            color: .Some(ui.Color.srgb(190u8, 60u8, 70u8, 1.0))
-            font: ui.Font.aligned(16.0, 17u8, .Center)
-        })
-        v.text("sub", "Android", sub)
-        let tap = v.style(ui.Style { radius: 14.0, bg: .Some(ui.Color.srgb(60u8, 40u8, 46u8, 1.0)) })
-        v.button_box("tap", "Tap", .Fixed { pt: 180.0 }, .Fixed { pt: 48.0 }, tap, .Tap)
-    }
+fn draw_ui(u: UiModel, mut v: ui.View<bloodify.Msg>) {
+    bloodify.draw(mut v, u.look, u.state)
 }
 
-fn on_probe(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    let _ = msg
-    m.count = m.count + 1u64
+fn on_ui(mut u: UiModel, move msg: bloodify.Msg, move cmds: ui.Cmds<bloodify.Msg>) -> ui.Cmds<bloodify.Msg> {
+    bloodify.on(mut u.state, move msg, mut cmds)
     cmds
+}
+
+fn setup_fonts(handle: u64) needs { ui.WindowHost } {
+    let _ = ui.android.font(handle, 17u8, "fonts/geist-regular.ttf", 0u16, false)
+    let _ = ui.android.font(handle, 18u8, "fonts/geist-medium.ttf", 1u16, false)
+    let _ = ui.android.font(handle, 19u8, "fonts/geist-half.ttf", 2u16, false)
+    let _ = ui.android.font(handle, 20u8, "fonts/geist-bold.ttf", 3u16, false)
+    let _ = ui.android.font(handle, 21u8, "fonts/geist-regular.ttf", 0u16, false)
+    let _ = ui.android.font(handle, 16u8, "fonts/serif-title.ttf", 3u16, false)
 }
 
 extern service Bridge {
@@ -47,11 +41,18 @@ pub fn load(vm: u64, reserved: u64) -> i32 needs { Bridge } {
 }
 
 @export("blood_android_open")
-pub fn android_open(snapshot: [u8]) -> u64 {
+pub fn android_open(snapshot: [u8]) -> u64 needs { std.sys.Fs, std.sys.Clock } {
     let _ = snapshot
+    let dir = "/data/user/0/com.bloodify.android/files"
+    let _ = std.sys.Fs.make_dir_all(dir) ?? {}
+    let mut state = bloodify.State.started(dir)
+    state.w = 360.0
+    state.h = 780.0
+    state.scale = 2.0
+    state.focused = true
     let app = Probe {
-        surface: ui.android.Surface.new<Msg>(256u64, ui.tokens.Theme.Dark)
-        model: Model {}
+        surface: ui.android.Surface.new<bloodify.Msg>(1024u64, ui.tokens.Theme.Dark)
+        ui: UiModel { state: move state, look: bloodify.Look.new(bloodify.Type.SerifGeist, 2.0) }
     }
     match std.hot.try_box_new<Probe>(move app) {
         .Ok(h) => h,
@@ -69,10 +70,22 @@ pub fn android_event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: 
     let _ = text
     let _ = reduce_motion
     match std.hot.try_with_box_mut<Probe, u32>(handle, |mut app| {
+        if !app.fonts {
+            setup_fonts(handle)
+            app.fonts = true
+        }
         let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
-        ui.android.route_with(mut app.surface.inner.window, mut app.model, ev, draw_probe, on_probe)
+        ui.android.route_with(mut app.surface.inner.window, mut app.ui, ev, draw_ui, on_ui)
+        if kind == ui.engine.EV_RESIZE {
+            let w = a.to_f32() / 16.0
+            let h = b.to_f32() / 16.0
+            if w > 0.0 && h > 0.0 {
+                let cmds = ui.Cmds.new<bloodify.Msg>()
+                bloodify.on(mut app.ui.state, .Resized { w, h, focused: true, scale: 2.0 }, mut cmds)
+            }
+        }
         if kind == ui.engine.EV_TICK || kind == ui.engine.EV_RESIZE {
-            ui.android.Surface.frame_with(mut app.surface, app.model, handle, draw_probe)
+            ui.android.Surface.frame_with(mut app.surface, app.ui, handle, draw_ui)
         }
         let clean = if kind == ui.engine.EV_RESIZE { a > 0 && b > 0 } else { false }
         ui.android.Surface.requests(app.surface, 0u32, clean)
