@@ -3,7 +3,7 @@ namespace bloodify_android
 
 struct UiModel {
     state: bloodify.State
-    look: bloodify.Look
+    look: u64
 }
 
 struct Probe {
@@ -13,7 +13,7 @@ struct Probe {
 }
 
 fn draw_ui(u: UiModel, mut v: ui.View<bloodify.Msg>) {
-    bloodify.draw(mut v, u.look, u.state)
+    let _ = std.hot.try_with_box<bloodify.Look, ()>(u.look, { look: bloodify.Look => bloodify.draw(mut v, look, u.state) })
 }
 
 fn on_ui(mut u: UiModel, move msg: bloodify.Msg, move cmds: ui.Cmds<bloodify.Msg>) -> ui.Cmds<bloodify.Msg> {
@@ -41,28 +41,52 @@ pub fn load(vm: u64, reserved: u64) -> i32 needs { Bridge } {
 }
 
 @export("blood_android_open")
-pub fn android_open(snapshot: [u8]) -> u64 needs { std.sys.Fs, std.sys.Clock } {
+pub fn android_open(snapshot: [u8]) -> u64 {
     let _ = snapshot
-    let dir = "/data/user/0/com.bloodify.android/files"
-    let _ = std.sys.Fs.make_dir_all(dir) ?? {}
-    let state = bloodify.State.started(dir)
+    let state = bloodify.State { today_ms: 0 }
+    state.side_here([])
+    state.shelve()
+    state.sift()
     state.w = 360.0
     state.h = 780.0
     state.scale = 2.0
     state.focused = true
+    let look = bloodify.Look.new(bloodify.Type.SerifGeist, 2.0)
+    let look_handle = match std.hot.try_box_new<bloodify.Look>(move look) {
+        .Ok(h) => h,
+        .Err(back) => {
+            bloodify.Look.close(move back)
+            return 0u64
+        },
+    }
     let app = Probe {
         surface: ui.android.Surface.new<bloodify.Msg>(1024u64, ui.tokens.Theme.Dark)
-        ui: UiModel { state: move state, look: bloodify.Look.new(bloodify.Type.SerifGeist, 2.0) }
+        ui: UiModel { state: move state, look: look_handle }
     }
     match std.hot.try_box_new<Probe>(move app) {
         .Ok(h) => h,
-        .Err(_) => 0u64,
+        .Err(mut back) => {
+            if std.hot.try_box_take<bloodify.Look>(look_handle) is .Some(back_look) {
+                bloodify.Look.close(move back_look)
+            }
+            let _ = back
+            0u64
+        },
     }
 }
 
 @export("blood_android_close")
 pub fn android_close(handle: u64) -> bool {
-    std.hot.try_box_drop<Probe>(handle)
+    match std.hot.try_box_take<Probe>(handle) {
+        .Some(app) => {
+            let lh = app.ui.look
+            if std.hot.try_box_take<bloodify.Look>(lh) is .Some(look) {
+                bloodify.Look.close(move look)
+            }
+            true
+        },
+        .None => false,
+    }
 }
 
 @export("blood_android_event")
